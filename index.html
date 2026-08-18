@@ -1,0 +1,1563 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AR ROBOT CONTROL GAME</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Kanit & JetBrains Mono -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Kanit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    
+    <!-- MediaPipe Camera & Hands AI Libraries -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Kanit', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                    colors: {
+                        cyber: {
+                            bg: '#030812',
+                            panel: '#07111e',
+                            card: '#0a172c',
+                            border: '#132845',
+                            glowCyan: '#00f0ff',
+                            glowGreen: '#00ffaa',
+                            glowOrange: '#ff7700',
+                            glowRed: '#ff3366',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        body {
+            background-color: #030812;
+            background-image: 
+                radial-gradient(circle at 50% 50%, rgba(0, 240, 255, 0.05) 0%, transparent 85%),
+                linear-gradient(to right, rgba(19, 40, 69, 0.3) 1px, transparent 1px),
+                linear-gradient(to bottom, rgba(19, 40, 69, 0.3) 1px, transparent 1px);
+            background-size: 100% 100%, 24px 24px, 24px 24px;
+            color: #e2e8f0;
+            user-select: none;
+            overflow-x: hidden;
+        }
+
+        .neon-box-outer {
+            border: 1.5px solid #00d8f6;
+            box-shadow: 0 0 15px rgba(0, 216, 246, 0.35), inset 0 0 12px rgba(0, 216, 246, 0.12);
+        }
+
+        .card-btn {
+            background: linear-gradient(180deg, #0b1a30 0%, #061021 100%);
+            border: 1.5px solid #1a3a66;
+            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+            box-shadow: inset 0 0 8px rgba(0, 240, 255, 0.05);
+        }
+
+        .card-btn:hover:not(.disabled) {
+            border-color: #00f0ff;
+            box-shadow: 0 0 14px rgba(0, 240, 255, 0.6), inset 0 0 10px rgba(0, 240, 255, 0.25);
+            transform: translateY(-1px);
+            cursor: grab;
+        }
+
+        .card-btn:active:not(.disabled) {
+            cursor: grabbing;
+        }
+
+        .drop-slot {
+            transition: all 0.2s ease;
+        }
+
+        .drop-slot.drag-over {
+            scale: 1.05;
+            border-color: #00ffaa !important;
+            box-shadow: 0 0 20px rgba(0, 255, 170, 0.85) !important;
+        }
+
+        /* Shake animation for wrong drops */
+        @keyframes shake-err {
+            0%, 100% { transform: translateX(0); }
+            20%, 60% { transform: translateX(-8px); }
+            40%, 80% { transform: translateX(8px); }
+        }
+        .shake-error {
+            animation: shake-err 0.45s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+        }
+
+        /* Checkmark pop animation for correct drops */
+        @keyframes checkmark-pop {
+            0% { transform: scale(0) rotate(-20deg); opacity: 0; }
+            50% { transform: scale(1.4) rotate(0deg); opacity: 1; }
+            70% { transform: scale(1); opacity: 1; }
+            100% { transform: scale(1.15); opacity: 0; }
+        }
+        .animate-checkmark {
+            animation: checkmark-pop 1s ease-out forwards;
+        }
+
+        /* Try Again floating badge animation */
+        @keyframes try-again-float {
+            0% { opacity: 0; transform: translateY(0) scale(0.8); }
+            25% { opacity: 1; transform: translateY(-8px) scale(1.05); }
+            75% { opacity: 1; transform: translateY(-16px) scale(1); }
+            100% { opacity: 0; transform: translateY(-26px) scale(0.9); }
+        }
+        .animate-try-again {
+            animation: try-again-float 1.1s ease-out forwards;
+        }
+
+        /* Sparkle Particle burst animation */
+        @keyframes sparkle-fly {
+            0% { transform: translate(0, 0) scale(1.2); opacity: 1; }
+            100% { transform: translate(var(--dx), var(--dy)) scale(0); opacity: 0; }
+        }
+        .sparkle-particle {
+            position: absolute;
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background: #00ffaa;
+            box-shadow: 0 0 10px #00ffaa, 0 0 14px #00f0ff;
+            pointer-events: none;
+            z-index: 40;
+            animation: sparkle-fly 0.75s ease-out forwards;
+        }
+
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar {
+            width: 5px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #030812;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #132845;
+            border-radius: 3px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #00f0ff;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col font-sans p-2 sm:p-4 selection:bg-cyan-500/30">
+
+    <header class="w-full max-w-[1400px] mx-auto flex flex-row items-center justify-between p-3 px-5 rounded-xl bg-cyber-panel border border-cyan-500/40 neon-box-outer mb-3 gap-3 shadow-2xl">
+        <div class="flex items-center gap-3">
+            <div class="p-1.5 rounded-lg bg-cyan-950/80 border border-cyan-400/50 text-cyan-400">
+                <svg class="w-6 h-6 animate-pulse" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 3v2m6-2v2M9 19v2m6-2v2M3 9h2m-2 6h2m14-6h2m-2 6h2M7 19h10a2 2 0 002-2V7a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2zM9 9h6v6H9V9z"/>
+                </svg>
+            </div>
+            <h1 class="text-lg sm:text-xl font-bold tracking-widest text-cyan-300 drop-shadow-[0_0_8px_rgba(0,240,255,0.7)] uppercase">
+                AR ROBOT CONTROL GAME
+            </h1>
+        </div>
+
+        <div class="flex items-center gap-2">
+            <div class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-950/60 border border-amber-500/50 text-amber-300 text-xs font-mono font-bold shadow-[0_0_10px_rgba(245,158,11,0.2)]">
+                <span>⏱️</span>
+                <span id="headerTimer">00:00</span>
+            </div>
+            <button onclick="toggleArModal()" class="px-3 py-1.5 rounded-lg bg-cyan-950 hover:bg-cyan-900 border border-cyan-400 text-cyan-300 text-xs font-semibold flex items-center gap-2 transition-all shadow-[0_0_10px_rgba(0,240,255,0.3)] active:scale-95">
+                <span class="w-2 h-2 rounded-full bg-cyan-400 animate-ping"></span>
+                <span>📷 เปิดกล้องตรวจจับฝ่ามือ (AR Control)</span>
+            </button>
+        </div>
+    </header>
+
+    <main class="w-full max-w-[1400px] mx-auto flex-1 grid grid-cols-1 lg:grid-cols-12 gap-3">
+
+        <!-- LEFT SIDEBAR: CARD DECK (14 CARDS) -->
+        <section class="lg:col-span-4 xl:col-span-3 flex flex-col rounded-xl bg-cyber-panel border border-cyan-900/60 p-3 shadow-xl">
+            <div class="flex items-center justify-between border-b border-cyan-900/60 pb-2 mb-2">
+                <div class="flex items-center gap-2">
+                    <span class="text-cyan-400 text-xs">📦</span>
+                    <h2 class="text-xs font-semibold text-cyan-200 tracking-wide">
+                        กล่องการ์ดคำสั่ง (14 การ์ด)
+                    </h2>
+                </div>
+                <button onclick="resetCards()" class="text-[11px] text-cyan-400/70 hover:text-cyan-200 underline">
+                    รีเซ็ต
+                </button>
+            </div>
+
+            <!-- 14 Cards Container -->
+            <div id="cardsList" class="flex-1 overflow-y-auto max-h-[640px] lg:max-h-[720px] space-y-1.5 pr-1">
+                <!-- Dynamically populated cards -->
+            </div>
+
+            <div class="mt-2 pt-2 border-t border-cyan-900/60 text-center">
+                <p class="text-[11px] text-cyan-400/80 flex items-center justify-center gap-1">
+                    <span>👆</span> ลากหรือคลิกการ์ดคำสั่งวางลงในผังงาน
+                </p>
+            </div>
+        </section>
+
+        <!-- RIGHT PANEL: BLUEPRINT FLOWCHART CANVAS -->
+        <section id="flowchartSection" class="lg:col-span-8 xl:col-span-9 flex flex-col rounded-xl bg-cyber-panel border border-cyan-500/40 p-4 relative overflow-hidden shadow-2xl neon-box-outer min-h-[780px]">
+            
+            <!-- BACKGROUND GRID DECORATION -->
+            <div class="absolute inset-0 pointer-events-none opacity-25 bg-[radial-gradient(#00f0ff_1px,transparent_1px)] [background-size:20px_20px]"></div>
+
+            <!-- TOP RIGHT TRAJECTORY GRAPHIC -->
+            <div class="absolute top-5 right-6 pointer-events-none flex flex-col items-end opacity-90">
+                <svg class="w-36 h-20 stroke-cyan-400" fill="none" viewBox="0 0 140 70">
+                    <path d="M 10 65 Q 80 10, 130 25" stroke-width="2" stroke-dasharray="3 3"/>
+                    <circle cx="130" cy="25" r="4" class="fill-cyan-400 animate-ping"/>
+                    <circle cx="130" cy="25" r="3" class="fill-cyan-300"/>
+                    <circle cx="15" cy="62" r="2.5" class="fill-cyan-400"/>
+                    <circle cx="65" cy="30" r="2.5" class="fill-cyan-400"/>
+                </svg>
+            </div>
+
+            <!-- FLOWCHART CONTAINER WITH SVG CONNECTOR ARROWS -->
+            <div class="relative w-full flex-1 flex flex-col items-center justify-start py-2 overflow-x-auto overflow-y-hidden">
+                
+                <!-- SVG Connector Canvas Layer -->
+                <svg id="svgConnectors" class="absolute inset-0 w-full h-full pointer-events-none z-0" style="min-width: 620px;">
+                    <defs>
+                        <marker id="arrow" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                            <path d="M 0 0 L 10 5 L 0 10 z" fill="#ff7700"/>
+                        </marker>
+                    </defs>
+                </svg>
+
+                <!-- FLOWCHART NODES STACK (Z-INDEX 10) -->
+                <div id="nodesStack" class="relative z-10 flex flex-col items-center gap-5 w-full max-w-[620px] py-1">
+
+                    <!-- NODE 1: TOP CAPSULE (START) -->
+                    <div class="flex flex-col items-center">
+                        <div id="slot-1" data-slot="1" data-accept="start" class="drop-slot w-56 h-10 rounded-full bg-slate-900/90 border-2 border-slate-400/80 flex items-center justify-center text-xs font-semibold text-slate-300 shadow-md">
+                            <span class="slot-placeholder flex items-center gap-1.5 opacity-80">
+                                <span class="w-2 h-2 rounded-full bg-cyan-400"></span> วางคำสั่งที่นี่
+                            </span>
+                        </div>
+                        <!-- Arrow Down -->
+                        <div class="h-5 w-0.5 bg-orange-500 relative flex items-end justify-center">
+                            <div class="w-0 h-0 border-l-[4px] border-l-transparent border-r-[4px] border-r-transparent border-t-[6px] border-t-orange-500 transform translate-y-full"></div>
+                        </div>
+                    </div>
+
+                    <!-- NODE 2: PROCESS BOX 1 -->
+                    <div class="flex flex-col items-center relative">
+                        <div id="slot-2" data-slot="2" data-accept="process" class="drop-slot w-64 h-11 rounded-xl bg-amber-950/30 border-2 border-amber-500/90 flex items-center justify-center text-xs font-semibold text-amber-200 shadow-[0_0_10px_rgba(245,158,11,0.2)]">
+                            <span class="slot-placeholder flex items-center gap-1.5 opacity-80">
+                                <span class="w-2 h-2 rounded-full bg-amber-400"></span> วางคำสั่งที่นี่
+                            </span>
+                        </div>
+                        <!-- Arrow Down -->
+                        <div class="h-5 w-0.5 bg-orange-500 relative flex items-end justify-center">
+                            <div class="w-0 h-0 border-l-[4px] border-l-transparent border-r-[4px] border-r-transparent border-t-[6px] border-t-orange-500 transform translate-y-full"></div>
+                        </div>
+                    </div>
+
+                    <!-- NODE 3: DECISION DIAMOND 1 -->
+                    <div class="relative flex items-center justify-center my-0.5">
+                        <div class="relative w-[220px] h-[64px] flex items-center justify-center">
+                            <svg class="absolute inset-0 w-full h-full drop-shadow-[0_0_8px_rgba(255,119,0,0.4)]" viewBox="0 0 220 64">
+                                <polygon points="110,2 218,32 110,62 2,32" fill="#181109" stroke="#ff7700" stroke-width="2"/>
+                            </svg>
+                            <div id="slot-3" data-slot="3" data-accept="condition" class="drop-slot relative z-10 w-[170px] h-9 flex items-center justify-center text-xs font-semibold text-orange-200">
+                                <span class="slot-placeholder flex items-center gap-1 text-orange-400/90">
+                                    🔶 เงื่อนไข 1
+                                </span>
+                            </div>
+                        </div>
+
+                        <!-- Left Branch Output (False Slot) -->
+                        <div class="absolute left-[-95px] top-1/2 -translate-y-1/2 flex items-center">
+                            <div id="slot-5" data-slot="5" data-accept="boolean" class="drop-slot px-2 py-0.5 rounded bg-red-950/90 border border-red-500/80 text-[10px] font-bold text-red-300 shadow">
+                                <span class="slot-placeholder">เท็จ?</span>
+                            </div>
+                        </div>
+
+                        <!-- Down Branch Label (True Slot) -->
+                        <div class="absolute bottom-[-20px] left-1/2 -translate-x-1/2 z-20">
+                            <div id="slot-4" data-slot="4" data-accept="boolean" class="drop-slot px-2 py-0.5 rounded bg-emerald-950/90 border border-emerald-500/80 text-[10px] font-bold text-emerald-300 shadow">
+                                <span class="slot-placeholder">จริง?</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Arrow Down from Condition 1 to Process 2 -->
+                    <div class="h-7 w-0.5 bg-orange-500 relative flex items-end justify-center">
+                        <div class="w-0 h-0 border-l-[4px] border-l-transparent border-r-[4px] border-r-transparent border-t-[6px] border-t-orange-500 transform translate-y-full"></div>
+                    </div>
+
+                    <!-- NODE 4: PROCESS BOX 2 -->
+                    <div class="flex flex-col items-center">
+                        <div id="slot-6" data-slot="6" data-accept="process" class="drop-slot w-64 h-11 rounded-xl bg-amber-950/30 border-2 border-amber-500/90 flex items-center justify-center text-xs font-semibold text-amber-200 shadow-[0_0_10px_rgba(245,158,11,0.2)]">
+                            <span class="slot-placeholder flex items-center gap-1.5 opacity-80">
+                                <span class="w-2 h-2 rounded-full bg-amber-400"></span> วางคำสั่งที่นี่
+                            </span>
+                        </div>
+                        <!-- Arrow Down -->
+                        <div class="h-5 w-0.5 bg-orange-500 relative flex items-end justify-center">
+                            <div class="w-0 h-0 border-l-[4px] border-l-transparent border-r-[4px] border-r-transparent border-t-[6px] border-t-orange-500 transform translate-y-full"></div>
+                        </div>
+                    </div>
+
+                    <!-- NODE 5: DECISION DIAMOND 2 -->
+                    <div class="relative flex items-center justify-center my-0.5">
+                        <div class="relative w-[220px] h-[64px] flex items-center justify-center">
+                            <svg class="absolute inset-0 w-full h-full drop-shadow-[0_0_8px_rgba(255,119,0,0.4)]" viewBox="0 0 220 64">
+                                <polygon points="110,2 218,32 110,62 2,32" fill="#181109" stroke="#ff7700" stroke-width="2"/>
+                            </svg>
+                            <div id="slot-7" data-slot="7" data-accept="condition" class="drop-slot relative z-10 w-[170px] h-9 flex items-center justify-center text-xs font-semibold text-orange-200">
+                                <span class="slot-placeholder flex items-center gap-1 text-orange-400/90">
+                                    🔶 เงื่อนไข 2
+                                </span>
+                            </div>
+                        </div>
+
+                        <!-- Right Branch Output (False Slot) -->
+                        <div class="absolute right-[-95px] top-1/2 -translate-y-1/2 flex items-center">
+                            <div id="slot-9" data-slot="9" data-accept="boolean" class="drop-slot px-2 py-0.5 rounded bg-red-950/90 border border-red-500/80 text-[10px] font-bold text-red-300 shadow">
+                                <span class="slot-placeholder">เท็จ?</span>
+                            </div>
+                        </div>
+
+                        <!-- Down Branch Label (True Slot) -->
+                        <div class="absolute bottom-[-20px] left-1/2 -translate-x-1/2 z-20">
+                            <div id="slot-8" data-slot="8" data-accept="boolean" class="drop-slot px-2 py-0.5 rounded bg-emerald-950/90 border border-emerald-500/80 text-[10px] font-bold text-emerald-300 shadow">
+                                <span class="slot-placeholder">จริง?</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Arrow Down from Condition 2 to Process 3 -->
+                    <div class="h-7 w-0.5 bg-orange-500 relative flex items-end justify-center">
+                        <div class="w-0 h-0 border-l-[4px] border-l-transparent border-r-[4px] border-r-transparent border-t-[6px] border-t-orange-500 transform translate-y-full"></div>
+                    </div>
+
+                    <!-- NODE 6: PROCESS BOX 3 -->
+                    <div class="flex flex-col items-center">
+                        <div id="slot-10" data-slot="10" data-accept="process" class="drop-slot w-64 h-11 rounded-xl bg-amber-950/30 border-2 border-amber-500/90 flex items-center justify-center text-xs font-semibold text-amber-200 shadow-[0_0_10px_rgba(245,158,11,0.2)]">
+                            <span class="slot-placeholder flex items-center gap-1.5 opacity-80">
+                                <span class="w-2 h-2 rounded-full bg-amber-400"></span> วางคำสั่งที่นี่
+                            </span>
+                        </div>
+                        <!-- Arrow Down -->
+                        <div class="h-5 w-0.5 bg-orange-500 relative flex items-end justify-center">
+                            <div class="w-0 h-0 border-l-[4px] border-l-transparent border-r-[4px] border-r-transparent border-t-[6px] border-t-orange-500 transform translate-y-full"></div>
+                        </div>
+                    </div>
+
+                    <!-- NODE 7: DECISION DIAMOND 3 -->
+                    <div class="relative flex items-center justify-center my-0.5">
+                        <div class="relative w-[220px] h-[64px] flex items-center justify-center">
+                            <svg class="absolute inset-0 w-full h-full drop-shadow-[0_0_8px_rgba(255,119,0,0.4)]" viewBox="0 0 220 64">
+                                <polygon points="110,2 218,32 110,62 2,32" fill="#181109" stroke="#ff7700" stroke-width="2"/>
+                            </svg>
+                            <div id="slot-11" data-slot="11" data-accept="condition" class="drop-slot relative z-10 w-[170px] h-9 flex items-center justify-center text-xs font-semibold text-orange-200">
+                                <span class="slot-placeholder flex items-center gap-1 text-orange-400/90">
+                                    🔶 เงื่อนไข 3
+                                </span>
+                            </div>
+                        </div>
+
+                        <!-- Left Branch Output (False Slot) -->
+                        <div class="absolute left-[-95px] top-1/2 -translate-y-1/2 flex items-center">
+                            <div id="slot-13" data-slot="13" data-accept="boolean" class="drop-slot px-2 py-0.5 rounded bg-red-950/90 border border-red-500/80 text-[10px] font-bold text-red-300 shadow">
+                                <span class="slot-placeholder">เท็จ?</span>
+                            </div>
+                        </div>
+
+                        <!-- Down Branch Label (True Slot) -->
+                        <div class="absolute bottom-[-20px] left-1/2 -translate-x-1/2 z-20">
+                            <div id="slot-12" data-slot="12" data-accept="boolean" class="drop-slot px-2 py-0.5 rounded bg-emerald-950/90 border border-emerald-500/80 text-[10px] font-bold text-emerald-300 shadow">
+                                <span class="slot-placeholder">จริง?</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Arrow Down to Bottom Capsule -->
+                    <div class="h-7 w-0.5 bg-orange-500 relative flex items-end justify-center">
+                        <div class="w-0 h-0 border-l-[4px] border-l-transparent border-r-[4px] border-r-transparent border-t-[6px] border-t-orange-500 transform translate-y-full"></div>
+                    </div>
+
+                    <!-- NODE 8: BOTTOM CAPSULE (END) -->
+                    <div class="flex flex-col items-center">
+                        <div id="slot-14" data-slot="14" data-accept="start" class="drop-slot w-56 h-10 rounded-full bg-slate-900/90 border-2 border-slate-400/80 flex items-center justify-center text-xs font-semibold text-slate-300 shadow-md">
+                            <span class="slot-placeholder flex items-center gap-1.5 opacity-80">
+                                <span class="w-2 h-2 rounded-full bg-cyan-400"></span> วางคำสั่งที่นี่
+                            </span>
+                        </div>
+                    </div>
+
+                </div>
+            </div>
+
+            <!-- BOTTOM RIGHT PLAYER BADGE -->
+            <div class="absolute bottom-3 right-4 z-20 flex flex-col items-end bg-slate-950/90 border border-cyan-500/40 rounded-lg p-2 px-3 shadow-xl backdrop-blur-md">
+                <div class="flex items-center gap-1.5">
+                    <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                    <span class="text-[11px] font-bold text-cyan-300 tracking-wider">PLAYER: STUDENT</span>
+                </div>
+                <div class="flex items-center gap-3 text-[10px] font-mono text-cyan-400/80 mt-0.5">
+                    <div>PROGRESS: <span id="progressText" class="text-emerald-400 font-bold">0/14</span></div>
+                    <div>⏱️ TIME: <span id="timerDisplay" class="text-amber-300 font-bold">00:00</span></div>
+                </div>
+            </div>
+
+        </section>
+    </main>
+
+    <!-- FOOTER ACTION BAR -->
+    <footer class="w-full max-w-[1400px] mx-auto mt-3 rounded-xl bg-cyber-panel border border-cyan-900/60 p-2.5 flex flex-col sm:flex-row items-center justify-between gap-2 shadow-lg">
+        <div class="flex items-center gap-2 text-xs text-cyan-300/90 px-2">
+            <span class="text-cyan-400">👆</span>
+            <span>ลากการ์ดคำสั่งวางลงในผังงาน (Flowchart) ให้ถูกต้องตามเฉลย</span>
+        </div>
+
+        <div class="flex items-center gap-2 w-full sm:w-auto">
+            <button onclick="resetCards()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs transition-all border border-slate-600">
+                🔄 รีเซ็ต
+            </button>
+        </div>
+    </footer>
+
+    <!-- CUSTOM HUD MESSAGE TOAST -->
+    <div id="toastBox" class="fixed top-6 left-1/2 -translate-x-1/2 z-50 pointer-events-none transition-all duration-300 opacity-0 translate-y-[-20px]">
+        <div id="toastContent" class="px-5 py-3 rounded-xl bg-slate-950/95 border border-cyan-400 text-cyan-200 text-xs font-semibold shadow-2xl flex items-center gap-3 backdrop-blur-md">
+            <span id="toastIcon" class="text-base">📢</span>
+            <span id="toastText">การแจ้งเตือน</span>
+        </div>
+    </div>
+
+    <!-- AR HAND SCREEN TARGET CURSOR -->
+    <div id="handCursor" class="fixed pointer-events-none z-[100] transform -translate-x-1/2 -translate-y-1/2 hidden transition-all duration-75">
+        <div id="cursorRing" class="w-12 h-12 rounded-full border-2 border-cyan-400 flex items-center justify-center bg-cyan-500/20 shadow-[0_0_20px_rgba(0,240,255,0.8)] transition-all">
+            <span id="cursorIcon" class="text-sm">🖐️</span>
+        </div>
+        <div id="cursorLabel" class="absolute top-13 left-1/2 -translate-x-1/2 whitespace-nowrap bg-slate-950/90 px-2 py-0.5 rounded border border-cyan-400/60 text-[10px] text-cyan-300 font-mono shadow-md">
+            AR PALM: OPEN
+        </div>
+        <div id="handDragPreview" class="hidden absolute top-14 left-1/2 -translate-x-1/2 whitespace-nowrap bg-cyan-950/95 border-2 border-emerald-400 text-emerald-200 text-xs font-bold px-3 py-1.5 rounded-lg shadow-[0_0_15px_rgba(0,255,170,0.6)] backdrop-blur-md">
+            <span id="handDragPreviewText">คำสั่ง</span>
+        </div>
+    </div>
+
+    <!-- AR HAND MODAL -->
+    <div id="arModal" class="fixed inset-0 bg-black/85 backdrop-blur-md z-50 hidden flex items-center justify-center p-4">
+        <div class="bg-cyber-panel border border-cyan-500/60 rounded-2xl p-5 max-w-xl w-full shadow-2xl relative neon-box-outer flex flex-col gap-4">
+            <div class="flex items-center justify-between border-b border-cyan-900/80 pb-3">
+                <div class="flex items-center gap-2">
+                    <span class="w-3 h-3 rounded-full bg-cyan-400 animate-ping"></span>
+                    <h3 class="text-sm font-bold text-cyan-200">กล้องตรวจจับฝ่ามือควบคุมการ์ดคำสั่ง (AR Hand Control)</h3>
+                </div>
+                <button onclick="toggleArModal()" class="text-cyan-400 hover:text-white text-lg font-bold">✕</button>
+            </div>
+
+            <div class="relative w-full h-64 sm:h-80 bg-slate-950 rounded-xl border border-cyan-500/40 overflow-hidden flex items-center justify-center">
+                <video id="arVideo" autoplay playsinline muted class="absolute inset-0 w-full h-full object-cover transform -scale-x-100 opacity-80"></video>
+                <canvas id="arCanvas" class="absolute inset-0 w-full h-full object-cover z-10 transform -scale-x-100"></canvas>
+
+                <div id="arOverlay" class="absolute inset-0 z-20 pointer-events-none p-3 flex flex-col justify-between">
+                    <div class="flex items-center justify-between">
+                        <span id="gestureStatus" class="bg-slate-950/80 border border-cyan-400/50 px-2.5 py-1 rounded text-[11px] font-mono text-cyan-300 shadow">
+                            🖐️ สถานะ: รอการตรวจจับฝ่ามือ
+                        </span>
+                        <span id="fpsCounter" class="bg-slate-950/80 border border-slate-700 px-2 py-1 rounded text-[10px] font-mono text-slate-400">
+                            FPS: --
+                        </span>
+                    </div>
+
+                    <div class="bg-slate-950/85 border border-cyan-500/40 rounded-lg p-2.5 text-center backdrop-blur-sm">
+                        <p class="text-xs text-cyan-200 font-semibold mb-1">💡 วิธีใช้ฝ่ามือควบคุม:</p>
+                        <div class="grid grid-cols-2 gap-2 text-[11px] text-slate-300 font-mono">
+                            <div class="bg-cyan-950/40 p-1.5 rounded border border-cyan-800">
+                                🖐️ <span class="text-cyan-300">ชูฝ่ามือ</span> = เลื่อนเคอร์เซอร์
+                            </div>
+                            <div class="bg-emerald-950/40 p-1.5 rounded border border-emerald-800">
+                                🤏 <span class="text-emerald-300">จีบนิ้วแน่นๆ</span> = ลากการ์ดติดมือ
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="flex items-center justify-between text-xs text-slate-300">
+                <span>สถานะเซนเซอร์: <span id="camStatus" class="text-yellow-400 font-semibold">กำลังเริ่มต้นระบบ...</span></span>
+                <div class="flex gap-2">
+                    <button id="startCamBtn" onclick="initRealCamera()" class="px-3 py-1.5 rounded bg-emerald-700 hover:bg-emerald-600 border border-emerald-400 text-white text-xs font-semibold shadow">
+                        📷 เปิดใช้งานกล้องจริง
+                    </button>
+                    <button onclick="toggleArModal()" class="px-3 py-1.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-300 text-xs">
+                        ปิด
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ROBOT SIMULATION MODAL -->
+    <div id="simModal" class="fixed inset-0 bg-black/85 backdrop-blur-md z-50 hidden flex items-center justify-center p-4">
+        <div class="bg-cyber-panel border border-emerald-500/60 rounded-2xl p-5 max-w-2xl w-full shadow-2xl relative border-2 flex flex-col gap-4">
+            <div class="flex items-center justify-between border-b border-emerald-900/80 pb-3">
+                <div class="flex items-center gap-2">
+                    <span class="text-xl">🤖</span>
+                    <h3 class="text-sm font-bold text-emerald-300">จำลองการทำงานของหุ่นยนต์เดินตามเส้น</h3>
+                </div>
+                <button onclick="closeSimModal()" class="text-emerald-400 hover:text-white text-lg font-bold">✕</button>
+            </div>
+
+    <!-- GAME COMPLETION MODAL WITH TIMER SUMMARY -->
+    <div id="completionModal" class="fixed inset-0 bg-black/85 backdrop-blur-md z-50 hidden flex items-center justify-center p-4">
+        <div class="bg-cyber-panel border-2 border-emerald-400 rounded-2xl p-6 max-w-md w-full shadow-[0_0_35px_rgba(0,255,170,0.4)] relative flex flex-col items-center text-center gap-4 animate-in fade-in zoom-in duration-300">
+            <div class="w-16 h-16 rounded-full bg-emerald-500/20 border-2 border-emerald-400 flex items-center justify-center text-3xl animate-bounce">
+                🏆
+            </div>
+            
+            <div>
+                <h3 class="text-xl font-bold text-emerald-300 tracking-wide uppercase">
+                    ภารกิจสำเร็จเรียบร้อย!
+                </h3>
+                <p class="text-xs text-cyan-200/80 mt-1">
+                    คุณต่อผังงานควบคุมหุ่นยนต์เดินตามเส้นถูกต้องครบถ้วนทุกขั้นตอน
+                </p>
+            </div>
+
+            <!-- STATS CARDS -->
+            <div class="grid grid-cols-2 gap-3 w-full my-1">
+                <div class="bg-slate-950/80 border border-amber-500/40 p-3 rounded-xl flex flex-col items-center shadow-inner">
+                    <span class="text-[11px] text-amber-400 uppercase font-semibold">⏱️ เวลาที่ใช้</span>
+                    <span id="finalTimeText" class="text-lg font-mono font-bold text-amber-300 mt-0.5">00:00</span>
+                </div>
+                <div class="bg-slate-950/80 border border-emerald-500/40 p-3 rounded-xl flex flex-col items-center shadow-inner">
+                    <span class="text-[11px] text-emerald-400 uppercase font-semibold">🎯 ความถูกต้อง</span>
+                    <span class="text-lg font-mono font-bold text-emerald-300 mt-0.5">100% (14/14)</span>
+                </div>
+            </div>
+
+            <div class="flex flex-col sm:flex-row gap-2 w-full mt-2">
+                <button onclick="closeCompletionModal(); resetCards();" class="w-full px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs transition-all shadow-[0_0_15px_rgba(0,255,170,0.4)] flex items-center justify-center gap-1.5 active:scale-95">
+                    <span>🔄</span>
+                    <span>เล่นอีกครั้ง</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        /* ========================================================================= */
+        /*   GLOBAL GAME STATE & CARD DATA DECK MATCHING EXACT USER DIAGRAM          */
+        /* ========================================================================= */
+        let boardState = {};
+        let selectedCardId = null;
+
+        let secondsElapsed = 0;
+        let timerInterval = null;
+        let isTimerRunning = false;
+
+        function startTimer() {
+            if (isTimerRunning) return;
+            isTimerRunning = true;
+            secondsElapsed = 0;
+            updateTimerDisplay();
+            timerInterval = setInterval(() => {
+                secondsElapsed++;
+                updateTimerDisplay();
+            }, 1000);
+        }
+
+        function stopTimer() {
+            if (timerInterval) {
+                clearInterval(timerInterval);
+                timerInterval = null;
+            }
+            isTimerRunning = false;
+        }
+
+        function resetTimer() {
+            stopTimer();
+            secondsElapsed = 0;
+            updateTimerDisplay();
+        }
+
+        function formatTime(totalSeconds) {
+            const mins = Math.floor(totalSeconds / 60);
+            const secs = totalSeconds % 60;
+            return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+        }
+
+        function updateTimerDisplay() {
+            const formatted = formatTime(secondsElapsed);
+            const headerEl = document.getElementById('headerTimer');
+            const badgeEl = document.getElementById('timerDisplay');
+            if (headerEl) headerEl.textContent = formatted;
+            if (badgeEl) badgeEl.textContent = formatted;
+        }
+
+        function finishGame() {
+            stopTimer();
+            playSound('success');
+            
+            const finalTime = formatTime(secondsElapsed);
+            const finalTimeText = document.getElementById('finalTimeText');
+            if (finalTimeText) finalTimeText.textContent = `${finalTime} นาที`;
+
+            const modal = document.getElementById('completionModal');
+            if (modal) modal.classList.remove('hidden');
+
+            showToast('🏆', `ภารกิจสำเร็จ! ใช้เวลาทั้งหมด ${finalTime}`);
+        }
+
+        function closeCompletionModal() {
+            const modal = document.getElementById('completionModal');
+            if (modal) modal.classList.add('hidden');
+        }
+
+        // Correct target slot assignment mapping exactly to the flowchart image
+        const CARDS_DATA = [
+            { id: '1', text: 'ล้อซ้ายชนเส้นหรือไม่', category: 'condition', targetSlot: 7 },
+            { id: '2', text: 'เท็จ', category: 'boolean', targetSlot: 5 },
+            { id: '3', text: 'เริ่มต้น', category: 'start', targetSlot: 1 },
+            { id: '4', text: 'เลี้ยวขวา', category: 'process', targetSlot: 6 },
+            { id: '5', text: 'จริง', category: 'boolean', targetSlot: 4 },
+            { id: '6', text: 'สิ้นสุด', category: 'start', targetSlot: 14 },
+            { id: '7', text: 'จริง', category: 'boolean', targetSlot: 8 },
+            { id: '8', text: 'เดินครบ 1 รอบแล้วหรือไม่', category: 'condition', targetSlot: 11 },
+            { id: '9', text: 'จริง', category: 'boolean', targetSlot: 12 },
+            { id: '10', text: 'เท็จ', category: 'boolean', targetSlot: 9 },
+            { id: '11', text: 'เท็จ', category: 'boolean', targetSlot: 13 },
+            { id: '12', text: 'เลี้ยวซ้าย', category: 'process', targetSlot: 10 },
+            { id: '13', text: 'เดินหน้า 2 ก้าว', category: 'process', targetSlot: 2 },
+            { id: '14', text: 'ล้อขวาชนเส้นหรือไม่', category: 'condition', targetSlot: 3 }
+        ];
+
+        function playSound(type) {
+            try {
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (!AudioCtx) return;
+                const ctx = new AudioCtx();
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+
+                if (type === 'click') {
+                    osc.frequency.setValueAtTime(440, ctx.currentTime);
+                    gain.gain.setValueAtTime(0.05, ctx.currentTime);
+                    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.05);
+                    osc.start();
+                    osc.stop(ctx.currentTime + 0.05);
+                } else if (type === 'drop') {
+                    osc.frequency.setValueAtTime(587, ctx.currentTime);
+                    gain.gain.setValueAtTime(0.08, ctx.currentTime);
+                    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.1);
+                    osc.start();
+                    osc.stop(ctx.currentTime + 0.1);
+                } else if (type === 'success') {
+                    const now = ctx.currentTime;
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(523.25, now);       // C5
+                    osc.frequency.setValueAtTime(659.25, now + 0.08); // E5
+                    osc.frequency.setValueAtTime(783.99, now + 0.16); // G5
+                    osc.frequency.setValueAtTime(1046.50, now + 0.24);// C6
+                    gain.gain.setValueAtTime(0.12, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
+                    osc.start(now);
+                    osc.stop(now + 0.5);
+                } else if (type === 'error') {
+                    const now = ctx.currentTime;
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(180, now);
+                    osc.frequency.setValueAtTime(130, now + 0.12);
+                    gain.gain.setValueAtTime(0.15, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+                    osc.start(now);
+                    osc.stop(now + 0.35);
+                }
+            } catch (e) {}
+        }
+
+        /* ========================================================================= */
+        /*   AR HAND TRACKING SYSTEM                                                */
+        /* ========================================================================= */
+        let handsDetector = null;
+        let cameraStream = null;
+        let isCameraActive = false;
+        let isPinching = false;
+        let pinchFrameCount = 0;
+        let unpinchFrameCount = 0;
+        let grabbedCardId = null;
+        let handCursorPos = { x: window.innerWidth / 2, y: window.innerHeight / 2 };
+        let smoothedPos = { x: window.innerWidth / 2, y: window.innerHeight / 2 };
+        let simInterval = null;
+
+        function setupMediaPipeHands() {
+            if (typeof Hands === 'undefined') return;
+
+            handsDetector = new Hands({
+                locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+            });
+
+            handsDetector.setOptions({
+                maxNumHands: 1,
+                modelComplexity: 1,
+                minDetectionConfidence: 0.7,
+                minTrackingConfidence: 0.7
+            });
+
+            handsDetector.onResults(onHandResults);
+        }
+
+        function drawHandSkeleton(ctx, landmarks, width, height) {
+            const connections = [
+                [0, 1], [1, 2], [2, 3], [3, 4],
+                [0, 5], [5, 6], [6, 7], [7, 8],
+                [5, 9], [9, 10], [10, 11], [11, 12],
+                [9, 13], [13, 14], [14, 15], [15, 16],
+                [13, 17], [17, 18], [18, 19], [19, 20],
+                [0, 17]
+            ];
+
+            ctx.strokeStyle = '#00f0ff';
+            ctx.lineWidth = 2;
+            connections.forEach(([i, j]) => {
+                const p1 = landmarks[i];
+                const p2 = landmarks[j];
+                if (p1 && p2) {
+                    ctx.beginPath();
+                    ctx.moveTo(p1.x * width, p1.y * height);
+                    ctx.lineTo(p2.x * width, p2.y * height);
+                    ctx.stroke();
+                }
+            });
+
+            landmarks.forEach((p, idx) => {
+                ctx.fillStyle = (idx === 4 || idx === 8) ? '#00ffaa' : '#00f0ff';
+                ctx.beginPath();
+                ctx.arc(p.x * width, p.y * height, (idx === 4 || idx === 8) ? 5 : 3, 0, 2 * Math.PI);
+                ctx.fill();
+            });
+        }
+
+        async function initRealCamera() {
+            const video = document.getElementById('arVideo');
+            const status = document.getElementById('camStatus');
+            const btn = document.getElementById('startCamBtn');
+
+            setupMediaPipeHands();
+
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({
+                    video: { width: 640, height: 480, facingMode: "user" }
+                });
+
+                video.srcObject = stream;
+                cameraStream = stream;
+                isCameraActive = true;
+                
+                status.textContent = 'กล้องและเซนเซอร์ AI พร้อมทำงาน';
+                status.className = 'text-emerald-400 font-bold';
+                if (btn) btn.textContent = '🔄 รีสตาร์ทกล้อง';
+
+                stopSimHand();
+                showToast('📷', 'เปิดกล้องตรวจจับฝ่ามือเรียบร้อย!');
+
+                processVideoFrame();
+            } catch (err) {
+                console.warn('Webcam permission error or unavailable:', err);
+                status.textContent = 'ไม่พบกล้อง (สลับโหมดจำลองฝ่ามือ)';
+                status.className = 'text-orange-400 font-bold';
+                startSimHand();
+                showToast('⚠️', 'ไม่สามารถเปิดกล้องได้ ใช้ระบบจำลองฝ่ามือแทน', true);
+            }
+        }
+
+        async function processVideoFrame() {
+            const video = document.getElementById('arVideo');
+            if (isCameraActive && video && video.readyState >= 2 && handsDetector) {
+                await handsDetector.send({ image: video });
+            }
+            if (isCameraActive) {
+                requestAnimationFrame(processVideoFrame);
+            }
+        }
+
+        function onHandResults(results) {
+            const canvas = document.getElementById('arCanvas');
+            if (!canvas) return;
+            const ctx = canvas.getContext('2d');
+
+            canvas.width = canvas.clientWidth;
+            canvas.height = canvas.clientHeight;
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            const gestureStatus = document.getElementById('gestureStatus');
+            const cursor = document.getElementById('handCursor');
+            const cursorRing = document.getElementById('cursorRing');
+            const cursorIcon = document.getElementById('cursorIcon');
+            const cursorLabel = document.getElementById('cursorLabel');
+
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                const landmarks = results.multiHandLandmarks[0];
+
+                drawHandSkeleton(ctx, landmarks, canvas.width, canvas.height);
+
+                const indexTip = landmarks[8];
+                const thumbTip = landmarks[4];
+                const wrist = landmarks[0];
+
+                const normX = 1 - indexTip.x;
+                const normY = indexTip.y;
+
+                handCursorPos.x = normX * window.innerWidth;
+                handCursorPos.y = normY * window.innerHeight;
+
+                const distMoved = Math.hypot(handCursorPos.x - smoothedPos.x, handCursorPos.y - smoothedPos.y);
+                const lerpFactor = distMoved > 100 ? 0.45 : 0.22;
+                smoothedPos.x += (handCursorPos.x - smoothedPos.x) * lerpFactor;
+                smoothedPos.y += (handCursorPos.y - smoothedPos.y) * lerpFactor;
+
+                const dx = indexTip.x - thumbTip.x;
+                const dy = indexTip.y - thumbTip.y;
+                const pinchDistance = Math.sqrt(dx * dx + dy * dy);
+
+                const handScale = Math.sqrt(Math.pow(landmarks[9].x - wrist.x, 2) + Math.pow(landmarks[9].y - wrist.y, 2));
+
+                const pinchStartThreshold = handScale * 0.38;
+                const pinchReleaseThreshold = handScale * 0.52;
+
+                let rawPinchState = isPinching;
+                if (!isPinching && pinchDistance < pinchStartThreshold) {
+                    rawPinchState = true;
+                } else if (isPinching && pinchDistance > pinchReleaseThreshold) {
+                    rawPinchState = false;
+                }
+
+                if (rawPinchState) {
+                    pinchFrameCount++;
+                    unpinchFrameCount = 0;
+                } else {
+                    unpinchFrameCount++;
+                    pinchFrameCount = 0;
+                }
+
+                if (!isPinching && pinchFrameCount >= 2) {
+                    isPinching = true;
+                } else if (isPinching && unpinchFrameCount >= 2) {
+                    isPinching = false;
+                }
+
+                cursor.classList.remove('hidden');
+                cursor.style.left = `${smoothedPos.x}px`;
+                cursor.style.top = `${smoothedPos.y}px`;
+
+                if (isPinching) {
+                    cursorRing.className = 'w-10 h-10 rounded-full border-2 border-emerald-400 bg-emerald-500/40 shadow-[0_0_25px_rgba(0,255,170,0.9)] scale-90 transition-all';
+                    cursorIcon.textContent = '🤏';
+                    cursorLabel.textContent = 'AR PALM: PINCH / HOLD';
+                    cursorLabel.className = 'absolute top-11 left-1/2 -translate-x-1/2 whitespace-nowrap bg-emerald-950/90 px-2 py-0.5 rounded border border-emerald-400 text-[10px] text-emerald-300 font-mono shadow-md';
+                    if (gestureStatus) gestureStatus.textContent = '🤏 ท่าทาง: จีบนิ้วจับการ์ดคำสั่ง';
+
+                    if (!grabbedCardId) {
+                        handleHandPinchStart(smoothedPos.x, smoothedPos.y);
+                    } else {
+                        handleHandPinchMove(smoothedPos.x, smoothedPos.y);
+                    }
+                } else {
+                    if (grabbedCardId) {
+                        handleHandPinchEnd(smoothedPos.x, smoothedPos.y);
+                    }
+                    cursorRing.className = 'w-12 h-12 rounded-full border-2 border-cyan-400 flex items-center justify-center bg-cyan-500/20 shadow-[0_0_20px_rgba(0,240,255,0.8)] transition-all';
+                    cursorIcon.textContent = '🖐️';
+                    cursorLabel.textContent = 'AR PALM: OPEN';
+                    cursorLabel.className = 'absolute top-13 left-1/2 -translate-x-1/2 whitespace-nowrap bg-slate-950/90 px-2 py-0.5 rounded border border-cyan-400/60 text-[10px] text-cyan-300 font-mono shadow-md';
+                    if (gestureStatus) gestureStatus.textContent = '🖐️ ท่าทาง: ตรวจพบฝ่ามือ';
+
+                    handleHandHover(smoothedPos.x, smoothedPos.y);
+                }
+
+            } else {
+                if (gestureStatus) gestureStatus.textContent = '🖐️ สถานะ: ไม่พบฝ่ามือในกล้อง';
+                cursor.classList.add('hidden');
+                if (grabbedCardId) {
+                    handleHandPinchEnd(smoothedPos.x, smoothedPos.y);
+                }
+            }
+        }
+
+        function handleHandPinchStart(x, y) {
+            const el = document.elementFromPoint(x, y);
+            if (!el) return;
+
+            const cardBtn = el.closest('.card-btn');
+            if (cardBtn) {
+                const rawId = cardBtn.id.replace('card-', '');
+                const isPlaced = Object.values(boardState).includes(rawId);
+                if (!isPlaced) {
+                    grabbedCardId = rawId;
+                    selectedCardId = rawId;
+                    playSound('click');
+                    
+                    document.querySelectorAll('.card-btn').forEach(c => c.classList.remove('ring-2', 'ring-cyan-400'));
+                    cardBtn.classList.add('ring-2', 'ring-cyan-400');
+
+                    const card = CARDS_DATA.find(c => c.id === rawId);
+                    if (card) {
+                        const preview = document.getElementById('handDragPreview');
+                        const previewText = document.getElementById('handDragPreviewText');
+                        if (preview && previewText) {
+                            previewText.textContent = card.text;
+                            preview.classList.remove('hidden');
+                        }
+                    }
+
+                    showToast('🤏', `ฝ่ามือจับการ์ด: "${card ? card.text : ''}"`);
+                }
+            }
+        }
+
+        function getNearestSlot(x, y) {
+            let closestSlot = null;
+            let minDistance = 80;
+
+            document.querySelectorAll('.drop-slot').forEach(slot => {
+                const rect = slot.getBoundingClientRect();
+                const slotCenterX = rect.left + rect.width / 2;
+                const slotCenterY = rect.top + rect.height / 2;
+                const dist = Math.hypot(x - slotCenterX, y - slotCenterY);
+
+                if (dist < minDistance) {
+                    minDistance = dist;
+                    closestSlot = slot;
+                }
+            });
+
+            return closestSlot;
+        }
+
+        function handleHandHover(x, y) {
+            document.querySelectorAll('.drop-slot').forEach(s => s.classList.remove('drag-over'));
+            const slot = getNearestSlot(x, y);
+            if (slot) {
+                slot.classList.add('drag-over');
+            }
+        }
+
+        function handleHandPinchMove(x, y) {
+            handleHandHover(x, y);
+        }
+
+        function handleHandPinchEnd(x, y) {
+            const preview = document.getElementById('handDragPreview');
+            if (preview) preview.classList.add('hidden');
+
+            document.querySelectorAll('.drop-slot').forEach(s => s.classList.remove('drag-over'));
+
+            if (!grabbedCardId) return;
+
+            const slot = getNearestSlot(x, y);
+            if (slot) {
+                const slotId = parseInt(slot.dataset.slot);
+                placeCardInSlot(grabbedCardId, slotId);
+                showToast('🎉', `วางการ์ดลงช่องที่ ${slotId} สำเร็จ!`);
+            }
+
+            grabbedCardId = null;
+        }
+
+        function startSimHand() {
+            stopSimHand();
+            let handX = window.innerWidth / 2;
+            let handY = window.innerHeight / 2;
+            let vx = 3;
+            let vy = 2;
+
+            const cursor = document.getElementById('handCursor');
+            if (cursor) cursor.classList.remove('hidden');
+
+            simInterval = setInterval(() => {
+                handX += vx;
+                handY += vy;
+                if (handX < 100 || handX > window.innerWidth - 100) vx = -vx;
+                if (handY < 100 || handY > window.innerHeight - 100) vy = -vy;
+
+                if (cursor) {
+                    cursor.style.left = `${handX}px`;
+                    cursor.style.top = `${handY}px`;
+                }
+            }, 30);
+        }
+
+        function stopSimHand() {
+            if (simInterval) clearInterval(simInterval);
+        }
+
+        function showToast(icon, message, isError = false) {
+            const toast = document.getElementById('toastBox');
+            const iconEl = document.getElementById('toastIcon');
+            const textEl = document.getElementById('toastText');
+            const content = document.getElementById('toastContent');
+
+            iconEl.textContent = icon;
+            textEl.textContent = message;
+
+            if (isError) {
+                content.className = 'px-5 py-3 rounded-xl bg-red-950/95 border border-red-500 text-red-200 text-xs font-semibold shadow-2xl flex items-center gap-3 backdrop-blur-md';
+            } else {
+                content.className = 'px-5 py-3 rounded-xl bg-slate-950/95 border border-cyan-400 text-cyan-200 text-xs font-semibold shadow-2xl flex items-center gap-3 backdrop-blur-md';
+            }
+
+            toast.classList.remove('opacity-0', 'translate-y-[-20px]');
+            toast.classList.add('opacity-100', 'translate-y-0');
+
+            setTimeout(() => {
+                toast.classList.remove('opacity-100', 'translate-y-0');
+                toast.classList.add('opacity-0', 'translate-y-[-20px]');
+            }, 3000);
+        }
+
+        function initCards() {
+            const listEl = document.getElementById('cardsList');
+            listEl.innerHTML = '';
+
+            CARDS_DATA.forEach(card => {
+                const isPlaced = Object.values(boardState).includes(card.id);
+                
+                const cardEl = document.createElement('div');
+                cardEl.id = `card-${card.id}`;
+                cardEl.draggable = !isPlaced;
+                cardEl.className = `card-btn w-full p-2.5 rounded-lg flex items-center justify-center text-xs font-semibold select-none ${
+                    isPlaced ? 'opacity-25 pointer-events-none border-slate-800 text-slate-500' : 'text-cyan-100 hover:text-white'
+                }`;
+
+                cardEl.innerHTML = `<span class="tracking-wide">${card.text}</span>`;
+
+                cardEl.addEventListener('dragstart', (e) => {
+                    if (isPlaced) return;
+                    selectedCardId = card.id;
+                    e.dataTransfer.setData('text/plain', card.id);
+                    cardEl.classList.add('opacity-50');
+                    playSound('click');
+                });
+
+                cardEl.addEventListener('dragend', () => {
+                    cardEl.classList.remove('opacity-50');
+                });
+
+                cardEl.addEventListener('click', () => {
+                    if (isPlaced) return;
+                    playSound('click');
+                    if (selectedCardId === card.id) {
+                        selectedCardId = null;
+                        document.querySelectorAll('.card-btn').forEach(c => c.classList.remove('ring-2', 'ring-cyan-400'));
+                        clearSlotHighlights();
+                    } else {
+                        selectedCardId = card.id;
+                        document.querySelectorAll('.card-btn').forEach(c => c.classList.remove('ring-2', 'ring-cyan-400'));
+                        cardEl.classList.add('ring-2', 'ring-cyan-400');
+                    }
+                });
+
+                listEl.appendChild(cardEl);
+            });
+
+            updateProgress();
+        }
+
+        function setupSlots() {
+            const slots = document.querySelectorAll('.drop-slot');
+            slots.forEach(slot => {
+                const slotId = parseInt(slot.dataset.slot);
+
+                slot.addEventListener('dragover', (e) => {
+                    e.preventDefault();
+                    slot.classList.add('drag-over');
+                });
+
+                slot.addEventListener('dragleave', () => {
+                    slot.classList.remove('drag-over');
+                });
+
+                slot.addEventListener('drop', (e) => {
+                    e.preventDefault();
+                    slot.classList.remove('drag-over');
+                    const cardId = e.dataTransfer.getData('text/plain') || selectedCardId;
+                    if (cardId) {
+                        placeCardInSlot(cardId, slotId);
+                    }
+                });
+
+                slot.addEventListener('click', () => {
+                    if (selectedCardId) {
+                        placeCardInSlot(selectedCardId, slotId);
+                    } else if (boardState[slotId]) {
+                        removeCardFromSlot(slotId);
+                    }
+                });
+            });
+        }
+
+        function highlightMatchingSlots(category) {
+            // Disabled matching slot highlighting to prevent hinting/guessing
+        }
+
+        function clearSlotHighlights() {
+            document.querySelectorAll('.drop-slot').forEach(slot => {
+                slot.classList.remove('selected-target');
+            });
+        }
+
+        function isCardCorrectForSlot(card, slotId) {
+            const targetCardForSlot = CARDS_DATA.find(c => c.targetSlot === slotId);
+            if (!targetCardForSlot) return false;
+
+            if (card.category === 'boolean') {
+                return targetCardForSlot.category === 'boolean' && card.text === targetCardForSlot.text;
+            }
+            return card.targetSlot === slotId;
+        }
+
+        function spawnSparkles(slotEl) {
+            const flowchartSec = document.getElementById('flowchartSection');
+            if (!flowchartSec || !slotEl) return;
+
+            const rect = slotEl.getBoundingClientRect();
+            const parentRect = flowchartSec.getBoundingClientRect();
+            const centerX = rect.left - parentRect.left + rect.width / 2;
+            const centerY = rect.top - parentRect.top + rect.height / 2;
+
+            for (let i = 0; i < 16; i++) {
+                const particle = document.createElement('div');
+                particle.className = 'sparkle-particle';
+                const angle = (i / 16) * Math.PI * 2 + (Math.random() * 0.4);
+                const dist = 28 + Math.random() * 48;
+                const dx = `${Math.cos(angle) * dist}px`;
+                const dy = `${Math.sin(angle) * dist}px`;
+
+                particle.style.left = `${centerX}px`;
+                particle.style.top = `${centerY}px`;
+                particle.style.setProperty('--dx', dx);
+                particle.style.setProperty('--dy', dy);
+
+                if (Math.random() > 0.5) {
+                    particle.style.background = '#00f0ff';
+                    particle.style.boxShadow = '0 0 10px #00f0ff, 0 0 14px #00ffaa';
+                }
+
+                flowchartSec.appendChild(particle);
+                setTimeout(() => particle.remove(), 800);
+            }
+        }
+
+        function showCheckmark(slotEl) {
+            const pop = document.createElement('div');
+            pop.className = 'absolute inset-0 z-30 flex items-center justify-center pointer-events-none';
+            pop.innerHTML = `
+                <div class="animate-checkmark text-3xl sm:text-4xl text-emerald-400 drop-shadow-[0_0_18px_rgba(0,255,170,1)] font-extrabold">
+                    ✔
+                </div>
+            `;
+            slotEl.classList.add('relative');
+            slotEl.appendChild(pop);
+            setTimeout(() => pop.remove(), 1100);
+        }
+
+        function showTryAgain(slotEl) {
+            const pop = document.createElement('div');
+            pop.className = 'absolute -top-7 left-1/2 -translate-x-1/2 z-30 pointer-events-none whitespace-nowrap';
+            pop.innerHTML = `
+                <div class="animate-try-again px-2.5 py-0.5 rounded-full bg-red-950/95 border border-red-500 text-red-300 text-[11px] font-extrabold shadow-[0_0_15px_rgba(255,51,102,0.85)] flex items-center gap-1">
+                    <span>❌</span>
+                    <span>Try Again</span>
+                </div>
+            `;
+            slotEl.classList.add('relative');
+            slotEl.appendChild(pop);
+            setTimeout(() => pop.remove(), 1200);
+        }
+
+        function placeCardInSlot(cardId, slotId) {
+            if (!isTimerRunning) {
+                startTimer();
+            }
+
+            const card = CARDS_DATA.find(c => c.id === cardId);
+            if (!card) return;
+
+            const isCorrect = isCardCorrectForSlot(card, slotId);
+
+            if (isCorrect) {
+                // CORRECT DROP
+                Object.keys(boardState).forEach(s => {
+                    if (boardState[s] === cardId) delete boardState[s];
+                });
+
+                boardState[slotId] = cardId;
+                selectedCardId = null;
+                clearSlotHighlights();
+
+                renderSlotUI(slotId, card);
+                initCards();
+                drawBlueprintConnectors();
+
+                playSound('success');
+                const slotEl = document.getElementById(`slot-${slotId}`);
+                if (slotEl) {
+                    slotEl.classList.add('ring-2', 'ring-emerald-400', 'bg-emerald-950/90', 'shadow-[0_0_25px_rgba(0,255,170,0.85)]');
+                    setTimeout(() => {
+                        slotEl.classList.remove('ring-2', 'ring-emerald-400', 'bg-emerald-950/90', 'shadow-[0_0_25px_rgba(0,255,170,0.85)]');
+                    }, 1200);
+                    spawnSparkles(slotEl);
+                    showCheckmark(slotEl);
+                }
+
+                // Check if all 14 slots are correctly filled
+                if (Object.keys(boardState).length === 14) {
+                    setTimeout(finishGame, 600);
+                } else {
+                    showToast('🎉', `ถูกต้อง! วางการ์ด "${card.text}" สำเร็จ`);
+                }
+            } else {
+                // INCORRECT DROP
+                playSound('error');
+                selectedCardId = null;
+                clearSlotHighlights();
+
+                const slotEl = document.getElementById(`slot-${slotId}`);
+                if (slotEl) {
+                    const originalContent = slotEl.innerHTML;
+                    slotEl.innerHTML = `
+                        <div class="flex items-center gap-1 text-red-300 font-bold text-xs animate-pulse">
+                            <span>${card.text}</span>
+                        </div>
+                    `;
+                    slotEl.classList.add('shake-error', 'border-red-500', 'bg-red-950/90', 'shadow-[0_0_20px_rgba(255,51,102,0.8)]');
+                    showTryAgain(slotEl);
+
+                    setTimeout(() => {
+                        slotEl.classList.remove('shake-error', 'border-red-500', 'bg-red-950/90', 'shadow-[0_0_20px_rgba(255,51,102,0.8)]');
+                        if (boardState[slotId]) {
+                            const placedCard = CARDS_DATA.find(c => c.id === boardState[slotId]);
+                            renderSlotUI(slotId, placedCard);
+                        } else {
+                            let defaultLabel = 'วางคำสั่งที่นี่';
+                            if ([3, 7, 11].includes(slotId)) defaultLabel = `🔶 เงื่อนไข ${slotId === 3 ? 1 : slotId === 7 ? 2 : 3}`;
+                            if ([4, 8, 12].includes(slotId)) defaultLabel = 'จริง?';
+                            if ([5, 9, 13].includes(slotId)) defaultLabel = 'เท็จ?';
+                            slotEl.innerHTML = `<span class="slot-placeholder flex items-center gap-1 opacity-80">${defaultLabel}</span>`;
+                        }
+                        initCards();
+                        drawBlueprintConnectors();
+                    }, 750);
+                }
+                showToast('❌', `ตำแหน่งยังไม่ถูกต้อง (Snap Back กลับกล่อง)`, true);
+            }
+        }
+
+        function removeCardFromSlot(slotId) {
+            delete boardState[slotId];
+            playSound('click');
+
+            const slotEl = document.getElementById(`slot-${slotId}`);
+            if (slotEl) {
+                let defaultLabel = 'วางคำสั่งที่นี่';
+                if ([3, 7, 11].includes(slotId)) defaultLabel = `🔶 เงื่อนไข ${slotId === 3 ? 1 : slotId === 7 ? 2 : 3}`;
+                if ([4, 8, 12].includes(slotId)) defaultLabel = 'จริง?';
+                if ([5, 9, 13].includes(slotId)) defaultLabel = 'เท็จ?';
+
+                slotEl.innerHTML = `<span class="slot-placeholder flex items-center gap-1 opacity-80">${defaultLabel}</span>`;
+            }
+
+            initCards();
+            drawBlueprintConnectors();
+        }
+
+        function renderSlotUI(slotId, card) {
+            const slotEl = document.getElementById(`slot-${slotId}`);
+            if (!slotEl) return;
+
+            let fontColor = 'text-cyan-200';
+            if (card.category === 'condition') fontColor = 'text-orange-200 font-bold';
+            if (card.category === 'process') fontColor = 'text-amber-200 font-bold';
+            if (card.category === 'boolean') fontColor = card.text === 'จริง' ? 'text-emerald-300 font-bold' : 'text-red-300 font-bold';
+
+            slotEl.innerHTML = `
+                <div class="flex items-center gap-1.5 ${fontColor} text-xs">
+                    <span>${card.text}</span>
+                    <button onclick="event.stopPropagation(); removeCardFromSlot(${slotId})" class="ml-1 text-[10px] text-slate-400 hover:text-red-400 font-bold">✕</button>
+                </div>
+            `;
+        }
+
+        function resetCards() {
+            boardState = {};
+            selectedCardId = null;
+            clearSlotHighlights();
+            resetTimer();
+            playSound('click');
+
+            document.querySelectorAll('.drop-slot').forEach(slot => {
+                const slotId = parseInt(slot.dataset.slot);
+                let defaultLabel = 'วางคำสั่งที่นี่';
+                if ([3, 7, 11].includes(slotId)) defaultLabel = `🔶 เงื่อนไข ${slotId === 3 ? 1 : slotId === 7 ? 2 : 3}`;
+                if ([4, 8, 12].includes(slotId)) defaultLabel = 'จริง?';
+                if ([5, 9, 13].includes(slotId)) defaultLabel = 'เท็จ?';
+
+                slot.innerHTML = `<span class="slot-placeholder flex items-center gap-1 opacity-80">${defaultLabel}</span>`;
+            });
+
+            initCards();
+            drawBlueprintConnectors();
+        }
+
+        function updateProgress() {
+            const filledCount = Object.keys(boardState).length;
+            const progressEl = document.getElementById('progressText');
+            if (progressEl) progressEl.textContent = `${filledCount}/14`;
+        }
+
+        function drawBlueprintConnectors() {
+            const svg = document.getElementById('svgConnectors');
+            if (!svg) return;
+
+            svg.innerHTML = `
+                <defs>
+                    <marker id="arrow" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                        <path d="M 0 0 L 10 5 L 0 10 z" fill="#ff7700"/>
+                    </marker>
+                </defs>
+            `;
+
+            const sSlot5 = document.getElementById('slot-5');   // False 1
+            const sSlot9 = document.getElementById('slot-9');   // False 2
+            const sSlot13 = document.getElementById('slot-13'); // False 3
+            const sSlot2 = document.getElementById('slot-2');   // Process 1 box
+
+            const dia1 = sSlot5 ? sSlot5.closest('.relative') : null;
+            const dia2 = sSlot9 ? sSlot9.closest('.relative') : null;
+            const dia3 = sSlot13 ? sSlot13.closest('.relative') : null;
+
+            if (!sSlot5 || !sSlot9 || !sSlot13 || !sSlot2 || !dia1 || !dia2 || !dia3) return;
+
+            const rSvg = svg.getBoundingClientRect();
+
+            const getRect = (el) => {
+                const r = el.getBoundingClientRect();
+                return {
+                    left: r.left - rSvg.left,
+                    right: r.right - rSvg.left,
+                    top: r.top - rSvg.top,
+                    bottom: r.bottom - rSvg.top,
+                    x: r.left - rSvg.left + r.width / 2,
+                    y: r.top - rSvg.top + r.height / 2,
+                    width: r.width,
+                    height: r.height
+                };
+            };
+
+            const rDia1 = getRect(dia1);
+            const rDia2 = getRect(dia2);
+            const rDia3 = getRect(dia3);
+            const rProc1 = getRect(sSlot2);
+
+            // 1. CONDITION 1 FALSE BRANCH
+            const path1 = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+            const d1 = `M ${rDia1.left + 2} ${rDia1.y} H ${rDia1.left - 42} V ${rDia2.y} H ${rDia2.left + 2}`;
+            path1.setAttribute('d', d1);
+            path1.setAttribute('stroke', '#ff7700');
+            path1.setAttribute('stroke-width', '2');
+            path1.setAttribute('fill', 'none');
+            path1.setAttribute('marker-end', 'url(#arrow)');
+            svg.appendChild(path1);
+
+            // 2. CONDITION 2 FALSE BRANCH
+            const path2 = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+            const d2 = `M ${rDia2.right - 2} ${rDia2.y} H ${rDia2.right + 42} V ${rDia3.y} H ${rDia3.right - 2}`;
+            path2.setAttribute('d', d2);
+            path2.setAttribute('stroke', '#ff7700');
+            path2.setAttribute('stroke-width', '2');
+            path2.setAttribute('fill', 'none');
+            path2.setAttribute('marker-end', 'url(#arrow)');
+            svg.appendChild(path2);
+
+            // 3. CONDITION 3 FALSE BRANCH
+            const path3 = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+            const d3 = `M ${rDia3.left + 2} ${rDia3.y} H ${rDia3.left - 78} V ${rProc1.y} H ${rProc1.left}`;
+            path3.setAttribute('d', d3);
+            path3.setAttribute('stroke', '#ff7700');
+            path3.setAttribute('stroke-width', '2');
+            path3.setAttribute('fill', 'none');
+            path3.setAttribute('marker-end', 'url(#arrow)');
+            svg.appendChild(path3);
+        }
+
+        function checkAnswer() {
+            let totalPlaced = Object.keys(boardState).length;
+
+            if (totalPlaced < 14) {
+                playSound('error');
+                showToast('⚠️', `กรุณาวางการ์ดคำสั่งให้ครบทั้ง 14 ช่องก่อนตรวจคำตอบ (วางแล้ว ${totalPlaced}/14 ช่อง)`, true);
+                return;
+            }
+
+            let correct = true;
+
+            CARDS_DATA.forEach(card => {
+                const placedSlot = Object.keys(boardState).find(slot => boardState[slot] === card.id);
+                if (parseInt(placedSlot) !== card.targetSlot) {
+                    if (card.category === 'boolean') {
+                        const targetCardInSlot = CARDS_DATA.find(c => c.id === boardState[card.targetSlot]);
+                        if (!targetCardInSlot || targetCardInSlot.text !== card.text) {
+                            correct = false;
+                        }
+                    } else {
+                        correct = false;
+                    }
+                }
+            });
+
+            if (correct) {
+                finishGame();
+            } else {
+                playSound('error');
+                showToast('❌', 'ยังไม่ถูกต้องตามลำดับอัลกอริทึม ลองตรวจสอบเงื่อนไขและทิศทางลูกศรอีกลำดับ!', true);
+            }
+        }
+
+        function toggleArModal() {
+            const modal = document.getElementById('arModal');
+            modal.classList.toggle('hidden');
+            if (!modal.classList.contains('hidden')) {
+                if (!isCameraActive) {
+                    initRealCamera();
+                }
+            }
+        }
+
+        function runSimulation() {
+            const simModal = document.getElementById('simModal');
+            simModal.classList.remove('hidden');
+            initSimCanvas();
+        }
+
+        function closeSimModal() {
+            document.getElementById('simModal').classList.add('hidden');
+        }
+
+        let simAnimId = null;
+
+        function initSimCanvas() {
+            const canvas = document.getElementById('simCanvas');
+            const ctx = canvas.getContext('2d');
+            canvas.width = canvas.clientWidth;
+            canvas.height = canvas.clientHeight;
+
+            ctx.fillStyle = '#030812';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            ctx.strokeStyle = '#00f0ff';
+            ctx.lineWidth = 10;
+            ctx.beginPath();
+            ctx.ellipse(canvas.width / 2, canvas.height / 2, 170, 85, 0, 0, Math.PI * 2);
+            ctx.stroke();
+
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 3;
+            ctx.stroke();
+
+            drawRobot(ctx, canvas.width / 2, canvas.height / 2 - 85, 0);
+        }
+
+        function drawRobot(ctx, x, y, angle) {
+            ctx.save();
+            ctx.translate(x, y);
+            ctx.rotate(angle);
+
+            ctx.fillStyle = '#ff7700';
+            ctx.shadowColor = '#ff7700';
+            ctx.shadowBlur = 8;
+            ctx.fillRect(-14, -10, 28, 20);
+
+            ctx.fillStyle = '#00ffaa';
+            ctx.fillRect(-10, -14, 7, 3);
+            ctx.fillRect(-10, 11, 7, 3);
+
+            ctx.fillStyle = '#00f0ff';
+            ctx.beginPath();
+            ctx.arc(8, -5, 2.5, 0, Math.PI * 2);
+            ctx.arc(8, 5, 2.5, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.restore();
+        }
+
+        function startRobotSim() {
+            const canvas = document.getElementById('simCanvas');
+            const ctx = canvas.getContext('2d');
+            const log = document.getElementById('simLog');
+            const status = document.getElementById('simStatus');
+
+            let angle = 0;
+            const cx = canvas.width / 2;
+            const cy = canvas.height / 2;
+            const rx = 170;
+            const ry = 85;
+
+            status.textContent = 'กำลังทำงานตามผังงาน...';
+            status.className = 'text-emerald-400 font-bold';
+
+            function animate() {
+                ctx.fillStyle = '#030812';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+                ctx.strokeStyle = '#00f0ff';
+                ctx.lineWidth = 10;
+                ctx.beginPath();
+                ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+                ctx.stroke();
+                ctx.strokeStyle = '#ffffff';
+                ctx.lineWidth = 3;
+                ctx.stroke();
+
+                angle += 0.02;
+                const x = cx + rx * Math.cos(angle);
+                const y = cy + ry * Math.sin(angle);
+                const heading = Math.atan2(ry * Math.cos(angle), -rx * Math.sin(angle));
+
+                drawRobot(ctx, x, y, heading);
+
+                log.textContent = `🤖 ตรวจจับเส้น: ปกติ | ล้อซ้าย-ขวาทำงานสมดุล`;
+
+                if (angle < Math.PI * 2 * 2) {
+                    simAnimId = requestAnimationFrame(animate);
+                } else {
+                    status.textContent = 'เดินสมบูรณ์ 2 รอบ!';
+                    log.textContent = `🎉 หุ่นยนต์เดินครบตามผังงานสำเร็จ!`;
+                    playSound('success');
+                }
+            }
+
+            if (simAnimId) cancelAnimationFrame(simAnimId);
+            animate();
+        }
+
+        window.addEventListener('load', () => {
+            initCards();
+            setupSlots();
+            setupMediaPipeHands();
+            setTimeout(drawBlueprintConnectors, 250);
+        });
+
+        window.addEventListener('resize', () => {
+            drawBlueprintConnectors();
+        });
+    </script>
+</body>
+</html>
